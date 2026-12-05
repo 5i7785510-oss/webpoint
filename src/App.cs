@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -252,7 +253,7 @@ namespace Webpoint
         public bool ShowEdgeInPrivate { get; set; }
         public bool ShowChromeIncognito { get; set; }
         public bool InstantLaunch { get; set; }
-        public int DefaultOption { get; set; } // index of the profile preselected in the picker
+        public string DefaultProfile { get; set; } // ProfileOption.Key preselected in the picker
 
         public static string SettingsPath
         {
@@ -293,10 +294,9 @@ namespace Webpoint
                     if (json.IndexOf("\"instant_launch\"\\s*:\\s*false", StringComparison.OrdinalIgnoreCase) >= 0)
                         settings.InstantLaunch = false;
 
-                    Match d = Regex.Match(json, "\"default_option\"\\s*:\\s*(\\d+)", RegexOptions.IgnoreCase);
-                    int index;
-                    if (d.Success && int.TryParse(d.Groups[1].Value, out index))
-                        settings.DefaultOption = index;
+                    Match d = Regex.Match(json, "\"default_profile\"\\s*:\\s*\"([^\"]*)\"", RegexOptions.IgnoreCase);
+                    if (d.Success)
+                        settings.DefaultProfile = d.Groups[1].Value;
                 }
             }
             catch { }
@@ -309,13 +309,13 @@ namespace Webpoint
             try
             {
                 string json = string.Format(
-                    "{{\r\n  \"view_mode\": \"{0}\",\r\n  \"show_profile_icons\": {1},\r\n  \"show_edge_inprivate\": {2},\r\n  \"show_chrome_incognito\": {3},\r\n  \"instant_launch\": {4},\r\n  \"default_option\": {5}\r\n}}",
+                    "{{\r\n  \"view_mode\": \"{0}\",\r\n  \"show_profile_icons\": {1},\r\n  \"show_edge_inprivate\": {2},\r\n  \"show_chrome_incognito\": {3},\r\n  \"instant_launch\": {4},\r\n  \"default_profile\": \"{5}\"\r\n}}",
                     ViewMode,
                     ShowProfileIcons ? "true" : "false",
                     ShowEdgeInPrivate ? "true" : "false",
                     ShowChromeIncognito ? "true" : "false",
                     InstantLaunch ? "true" : "false",
-                    DefaultOption
+                    DefaultProfile
                 );
                 File.WriteAllText(SettingsPath, json);
             }
@@ -424,16 +424,17 @@ namespace Webpoint
             root.Children.Add(sectionDefault);
 
             StackPanel defaultGroup = new StackPanel { Margin = new Thickness(6, 0, 0, 14) };
-            // Same order as PickerWindow.LoadProfiles
-            string[] profileNames = { "Edge - Nihal Work", "Edge - Nihal Local (Personal)", "Chrome - Mohamed Nihal" };
-            for (int i = 0; i < profileNames.Length; i++)
+            foreach (ProfileOption profile in BrowserProfiles.Load())
             {
                 RadioButton rb = new RadioButton
                 {
-                    Content = " " + profileNames[i],
+                    // A TextBlock keeps underscores in profile names literal
+                    Content = new TextBlock { Text = " " + profile.Title + " - " + profile.Name },
+                    Tag = profile.Key,
+                    GroupName = "defaultProfile",
                     FontSize = 13.5,
                     Foreground = System.Windows.Media.Brushes.White,
-                    IsChecked = settings.DefaultOption == i,
+                    IsChecked = settings.DefaultProfile == profile.Key,
                     Margin = new Thickness(0, 0, 0, 6)
                 };
                 rbDefaults.Add(rb);
@@ -536,7 +537,8 @@ namespace Webpoint
             };
             btnDefaultApps.Click += (s, e) =>
             {
-                try { Process.Start("ms-settings:defaultapps"); } catch { }
+                // Windows only lets the user change the default, so open Webpoint's own page there
+                try { Process.Start("ms-settings:defaultapps?registeredAppUser=Webpoint"); } catch { }
             };
             btnRow.Children.Add(btnDefaultApps);
 
@@ -557,15 +559,84 @@ namespace Webpoint
                 settings.InstantLaunch = cbInstant.IsChecked == true;
                 settings.ShowEdgeInPrivate = cbEdge.IsChecked == true;
                 settings.ShowChromeIncognito = cbChrome.IsChecked == true;
-                int chosen = rbDefaults.FindIndex(r => r.IsChecked == true);
-                settings.DefaultOption = chosen < 0 ? 0 : chosen;
+                RadioButton chosen = rbDefaults.Find(r => r.IsChecked == true);
+                if (chosen != null)
+                    settings.DefaultProfile = (string)chosen.Tag;
                 settings.Save();
                 Close();
             };
             btnRow.Children.Add(btnSave);
 
             root.Children.Add(btnRow);
-            Content = root;
+            // Scroll when many profiles make the window taller than the screen
+            MaxHeight = SystemParameters.WorkArea.Height;
+            Content = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        }
+    }
+
+    // Reads the profiles each browser currently has, so removed or new profiles are picked up
+    public static class BrowserProfiles
+    {
+        public const string EdgePath = @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
+        public const string ChromePath = @"C:\Program Files\Google\Chrome\Application\chrome.exe";
+
+        public static List<ProfileOption> Load()
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            List<ProfileOption> list = new List<ProfileOption>();
+            Add(list, "edge", "Microsoft Edge", EdgePath, Path.Combine(local, @"Microsoft\Edge\User Data"));
+            Add(list, "chrome", "Google Chrome", ChromePath, Path.Combine(local, @"Google\Chrome\User Data"));
+            return list;
+        }
+
+        private static void Add(List<ProfileOption> list, string browser, string title, string exePath, string userData)
+        {
+            try
+            {
+                string stateFile = Path.Combine(userData, "Local State");
+                if (!File.Exists(exePath) || !File.Exists(stateFile))
+                    return;
+
+                JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+                var state = (Dictionary<string, object>)json.DeserializeObject(File.ReadAllText(stateFile));
+                var cache = (Dictionary<string, object>)((Dictionary<string, object>)state["profile"])["info_cache"];
+
+                List<string> folders = new List<string>(cache.Keys);
+                folders.Sort((a, b) => a == "Default" ? -1 : b == "Default" ? 1 : string.Compare(a, b, StringComparison.OrdinalIgnoreCase));
+
+                foreach (string folder in folders)
+                {
+                    // Launching a missing folder would make the browser create it again
+                    if (!Directory.Exists(Path.Combine(userData, folder)))
+                        continue;
+
+                    var info = (Dictionary<string, object>)cache[folder];
+                    object value;
+                    string name = info.TryGetValue("name", out value) ? value as string : null;
+                    string email = info.TryGetValue("user_name", out value) ? value as string : null;
+                    if (string.IsNullOrEmpty(name))
+                        name = folder;
+
+                    list.Add(new ProfileOption
+                    {
+                        Key = browser + "|" + folder,
+                        Folder = folder,
+                        Name = name,
+                        Title = title,
+                        Subtitle = string.IsNullOrEmpty(email) ? name : name + " \u2022 " + email,
+                        ExePath = exePath
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                try
+                {
+                    string logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Webpoint", "debug.log");
+                    File.AppendAllText(logPath, DateTime.Now.ToString("o") + " [Profiles Exception]: " + ex + Environment.NewLine);
+                }
+                catch { }
+            }
         }
     }
 
@@ -576,6 +647,9 @@ namespace Webpoint
         public string Subtitle { get; set; }
         public string ExePath { get; set; }
         public string Arguments { get; set; }
+        public string Key { get; set; }
+        public string Folder { get; set; }
+        public string Name { get; set; }
     }
 
     public class PickerWindow : Window
@@ -628,7 +702,7 @@ namespace Webpoint
             KeyDown += PickerWindow_KeyDown;
 
             LoadProfiles();
-            selectedIndex = (settings.DefaultOption >= 0 && settings.DefaultOption < options.Count) ? settings.DefaultOption : 0;
+            selectedIndex = Math.Max(0, options.FindIndex(o => o.Key == settings.DefaultProfile));
             BuildUI();
 
             Loaded += (s, e) =>
@@ -696,41 +770,12 @@ namespace Webpoint
 
         private void LoadProfiles()
         {
-            string edgePath = @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
-            string chromePath = @"C:\Program Files\Google\Chrome\Application\chrome.exe";
-
-            ImageSource edgeIcon = IconCache.GetIcon(edgePath);
-            ImageSource chromeIcon = IconCache.GetIcon(chromePath);
-
-            // 1. Edge - Nihal Work
-            options.Add(new ProfileOption
+            foreach (ProfileOption opt in BrowserProfiles.Load())
             {
-                Icon = edgeIcon,
-                Title = "Microsoft Edge",
-                Subtitle = "Nihal Work \u2022 nihal@techno.academy",
-                ExePath = edgePath,
-                Arguments = "\"" + targetUrl + "\" \"--profile-directory=Default\" --no-default-browser-check"
-            });
-
-            // 2. Edge - Nihal Local
-            options.Add(new ProfileOption
-            {
-                Icon = edgeIcon,
-                Title = "Microsoft Edge",
-                Subtitle = "Nihal Local (Personal)",
-                ExePath = edgePath,
-                Arguments = "\"" + targetUrl + "\" \"--profile-directory=Profile 1\" --no-default-browser-check"
-            });
-
-            // 3. Chrome - Mohamed Nihal
-            options.Add(new ProfileOption
-            {
-                Icon = chromeIcon,
-                Title = "Google Chrome",
-                Subtitle = "Mohamed Nihal \u2022 Personal",
-                ExePath = chromePath,
-                Arguments = "\"" + targetUrl + "\" \"--profile-directory=Default\" --no-default-browser-check"
-            });
+                opt.Icon = IconCache.GetIcon(opt.ExePath);
+                opt.Arguments = "\"" + targetUrl + "\" \"--profile-directory=" + opt.Folder + "\" --no-default-browser-check";
+                options.Add(opt);
+            }
         }
 
         private void BuildUI()
@@ -1002,7 +1047,7 @@ namespace Webpoint
         {
             UniformGrid grid = new UniformGrid
             {
-                Columns = options.Count,
+                Columns = Math.Max(1, Math.Min(options.Count, 3)),
                 Margin = new Thickness(0, 0, 0, 4)
             };
 
@@ -1041,19 +1086,10 @@ namespace Webpoint
                 }
 
                 string shortTitle = opt.Title;
-                string profileLabel = opt.Subtitle;
-                if (profileLabel.Contains("•"))
-                {
-                    profileLabel = profileLabel.Substring(0, profileLabel.IndexOf("•")).Trim();
-                }
-                if (profileLabel.Contains("("))
-                {
-                    profileLabel = profileLabel.Substring(0, profileLabel.IndexOf("(")).Trim();
-                }
-
                 TextBlock nameText = new TextBlock
                 {
-                    Text = profileLabel,
+                    Text = opt.Name,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
                     FontSize = 13.5,
                     FontWeight = FontWeights.SemiBold,
                     Foreground = TextPrimary,

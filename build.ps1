@@ -68,7 +68,7 @@ $compileArgs = @(
     "/out:`"$outputExe`"",
     "/win32icon:`"$iconFile`"",
     "/lib:`"$wpfLibDir`"",
-    "/r:System.dll,System.Core.dll,System.Drawing.dll,System.Xaml.dll,WindowsBase.dll,PresentationCore.dll,PresentationFramework.dll",
+    "/r:System.dll,System.Core.dll,System.Drawing.dll,System.Xaml.dll,System.Web.Extensions.dll,WindowsBase.dll,PresentationCore.dll,PresentationFramework.dll",
     "`"$sourceFile`""
 )
 

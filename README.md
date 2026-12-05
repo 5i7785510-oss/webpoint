@@ -9,7 +9,7 @@ A lightweight browser profile dispatcher for Windows 11. When you click a web li
 - **Instant Dispatch**: Uses a local background Named Pipe worker to display the profile picker in under 20 milliseconds.
 - **Fluent Dark UI**: Matches Windows 11 design language with smooth corners, subtle drop shadows, and dark styling.
 - **Multi-Monitor Friendly**: Entire window can be dragged and repositioned across any display.
-- **Configurable Profiles**: Supports Microsoft Edge profiles (e.g. Work, Personal), Google Chrome profiles, and private browsing modes (Edge InPrivate, Chrome Incognito).
+- **Automatic Profiles**: Lists the Microsoft Edge and Google Chrome profiles that currently exist, plus private browsing modes (Edge InPrivate, Chrome Incognito).
 - **Zero External Dependencies**: Built with native C# and WPF using the .NET Framework compiler already included in Windows.
 
 ---
