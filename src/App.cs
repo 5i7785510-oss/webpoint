@@ -252,6 +252,7 @@ namespace Webpoint
         public bool ShowEdgeInPrivate { get; set; }
         public bool ShowChromeIncognito { get; set; }
         public bool InstantLaunch { get; set; }
+        public int DefaultOption { get; set; } // index of the profile preselected in the picker
 
         public static string SettingsPath
         {
@@ -291,6 +292,11 @@ namespace Webpoint
 
                     if (json.IndexOf("\"instant_launch\"\\s*:\\s*false", StringComparison.OrdinalIgnoreCase) >= 0)
                         settings.InstantLaunch = false;
+
+                    Match d = Regex.Match(json, "\"default_option\"\\s*:\\s*(\\d+)", RegexOptions.IgnoreCase);
+                    int index;
+                    if (d.Success && int.TryParse(d.Groups[1].Value, out index))
+                        settings.DefaultOption = index;
                 }
             }
             catch { }
@@ -303,12 +309,13 @@ namespace Webpoint
             try
             {
                 string json = string.Format(
-                    "{{\r\n  \"view_mode\": \"{0}\",\r\n  \"show_profile_icons\": {1},\r\n  \"show_edge_inprivate\": {2},\r\n  \"show_chrome_incognito\": {3},\r\n  \"instant_launch\": {4}\r\n}}",
+                    "{{\r\n  \"view_mode\": \"{0}\",\r\n  \"show_profile_icons\": {1},\r\n  \"show_edge_inprivate\": {2},\r\n  \"show_chrome_incognito\": {3},\r\n  \"instant_launch\": {4},\r\n  \"default_option\": {5}\r\n}}",
                     ViewMode,
                     ShowProfileIcons ? "true" : "false",
                     ShowEdgeInPrivate ? "true" : "false",
                     ShowChromeIncognito ? "true" : "false",
-                    InstantLaunch ? "true" : "false"
+                    InstantLaunch ? "true" : "false",
+                    DefaultOption
                 );
                 File.WriteAllText(SettingsPath, json);
             }
@@ -325,6 +332,7 @@ namespace Webpoint
         private CheckBox cbEdge;
         private CheckBox cbChrome;
         private CheckBox cbInstant;
+        private List<RadioButton> rbDefaults = new List<RadioButton>();
 
         public SettingsWindow()
         {
@@ -404,6 +412,34 @@ namespace Webpoint
             layoutGroup.Children.Add(rbGrid);
             layoutGroup.Children.Add(rbList);
             root.Children.Add(layoutGroup);
+
+            // Section: Default profile
+            TextBlock sectionDefault = new TextBlock
+            {
+                Text = "Default Profile (highlighted when a link opens)",
+                FontSize = 14,
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 4, 0, 8)
+            };
+            root.Children.Add(sectionDefault);
+
+            StackPanel defaultGroup = new StackPanel { Margin = new Thickness(6, 0, 0, 14) };
+            // Same order as PickerWindow.LoadProfiles
+            string[] profileNames = { "Edge - Nihal Work", "Edge - Nihal Local (Personal)", "Chrome - Mohamed Nihal" };
+            for (int i = 0; i < profileNames.Length; i++)
+            {
+                RadioButton rb = new RadioButton
+                {
+                    Content = " " + profileNames[i],
+                    FontSize = 13.5,
+                    Foreground = System.Windows.Media.Brushes.White,
+                    IsChecked = settings.DefaultOption == i,
+                    Margin = new Thickness(0, 0, 0, 6)
+                };
+                rbDefaults.Add(rb);
+                defaultGroup.Children.Add(rb);
+            }
+            root.Children.Add(defaultGroup);
 
             // Section: Appearance
             TextBlock sectionAppr = new TextBlock
@@ -521,6 +557,8 @@ namespace Webpoint
                 settings.InstantLaunch = cbInstant.IsChecked == true;
                 settings.ShowEdgeInPrivate = cbEdge.IsChecked == true;
                 settings.ShowChromeIncognito = cbChrome.IsChecked == true;
+                int chosen = rbDefaults.FindIndex(r => r.IsChecked == true);
+                settings.DefaultOption = chosen < 0 ? 0 : chosen;
                 settings.Save();
                 Close();
             };
@@ -590,6 +628,7 @@ namespace Webpoint
             KeyDown += PickerWindow_KeyDown;
 
             LoadProfiles();
+            selectedIndex = (settings.DefaultOption >= 0 && settings.DefaultOption < options.Count) ? settings.DefaultOption : 0;
             BuildUI();
 
             Loaded += (s, e) =>

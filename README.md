@@ -23,7 +23,8 @@ A lightweight browser profile dispatcher for Windows 11. When you click a web li
 │   └── Uninstall.ps1   # Unregisters Webpoint and cleans up file associations
 ├── src/
 │   ├── App.cs          # Full source code (Named Pipe IPC, WPF UI, profile launcher)
-│   └── settings.json   # Default user preferences (layout mode, private links, icons)
+│   ├── settings.json   # Default user preferences (layout, default profile, private links, icons)
+│   └── Setup.cs        # Single-file Windows installer
 ├── build.ps1           # PowerShell compilation script using built-in csc.exe
 └── .gitignore
 ```
@@ -44,7 +45,7 @@ The script compiles `src\App.cs` into `bin\Webpoint.exe` and bundles the applica
 
 ## Installation
 
-Run the included installer to register Webpoint with Windows:
+Run `bin\Webpoint-Setup.exe` (created by `build.ps1`), or run the install script to register Webpoint with Windows:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\Install.ps1

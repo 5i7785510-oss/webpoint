@@ -1,4 +1,5 @@
 ﻿# Webpoint Official Installer Script
+$ErrorActionPreference = "Stop"
 Write-Host "Installing Webpoint as a registered Windows application..." -ForegroundColor Cyan
 
 $webpointDir = "$env:LOCALAPPDATA\Webpoint"
@@ -35,7 +36,18 @@ if (-not $sourceExe) {
     }
 }
 
-if ($sourceExe -and ($sourceExe -ne "$webpointDir\Webpoint.exe")) {
+if (-not $sourceExe) {
+    throw "Webpoint.exe was not found."
+}
+
+# A running copy locks the file, so stop it before copying
+$running = Get-Process -Name "Webpoint" -ErrorAction SilentlyContinue
+if ($running) {
+    $running | Stop-Process -Force
+    $running | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
+}
+
+if ($sourceExe -ne "$webpointDir\Webpoint.exe") {
     Copy-Item $sourceExe "$webpointDir\Webpoint.exe" -Force
 }
 

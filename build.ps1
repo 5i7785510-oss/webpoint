@@ -8,10 +8,13 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$OutputDir = "$PSScriptRoot\bin"
+    [string]$OutputDir
 )
 
 $ErrorActionPreference = "Stop"
+
+# $PSScriptRoot is empty in param defaults under "powershell -File", so resolve it here
+if (-not $OutputDir) { $OutputDir = "$PSScriptRoot\bin" }
 
 Write-Host "=== Building Webpoint ===" -ForegroundColor Cyan
 
@@ -81,3 +84,25 @@ Copy-Item "$PSScriptRoot\src\settings.json" "$OutputDir\settings.json" -Force
 Copy-Item "$PSScriptRoot\assets\app.ico" "$OutputDir\app.ico" -Force
 
 Write-Host "Build succeeded: $outputExe" -ForegroundColor Green
+
+# 5. Compile the single-file installer with the app and scripts embedded
+$setupExe = "$OutputDir\Webpoint-Setup.exe"
+$setupArgs = @(
+    "/nologo",
+    "/optimize+",
+    "/target:winexe",
+    "/out:`"$setupExe`"",
+    "/win32icon:`"$iconFile`"",
+    "/r:System.dll,System.Windows.Forms.dll",
+    "/resource:`"$outputExe`",Webpoint.exe",
+    "/resource:`"$iconFile`",app.ico",
+    "/resource:`"$PSScriptRoot\src\settings.json`",settings.json",
+    "/resource:`"$PSScriptRoot\scripts\Install.ps1`",Install.ps1",
+    "/resource:`"$PSScriptRoot\scripts\Uninstall.ps1`",Uninstall.ps1",
+    "`"$PSScriptRoot\src\Setup.cs`""
+)
+$process = Start-Process -FilePath $csc -ArgumentList ($setupArgs -join " ") -NoNewWindow -Wait -PassThru
+if ($process.ExitCode -ne 0) {
+    throw "Installer compilation failed with exit code $($process.ExitCode)."
+}
+Write-Host "Installer built: $setupExe" -ForegroundColor Green

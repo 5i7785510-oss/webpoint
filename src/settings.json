@@ -3,5 +3,6 @@
   "show_profile_icons": true,
   "show_edge_inprivate": true,
   "show_chrome_incognito": true,
-  "instant_launch": true
+  "instant_launch": true,
+  "default_option": 0
 }
